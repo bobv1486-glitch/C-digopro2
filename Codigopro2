@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cloud HTML Mobile Worker (Firebase)</title>
+    <!-- Importando o Firebase v10 (Modular) via CDN -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getFirestore, collection, addDoc, getDocs, doc, getDoc, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+        // 🔥 COLE AQUI AS SUAS CONFIGURAÇÕES DO FIREBASE (Pegue no Console do Firebase)
+        const firebaseConfig = {
+            apiKey: "SUA_API_KEY_AQUI",
+            authDomain: "seu-projeto.firebaseapp.com",
+            projectId: "seu-projeto",
+            storageBucket: "seu-projeto.appspot.com",
+            messagingSenderId: "123456789",
+            appId: "1:123:web:abc"
+        };
+
+        // Inicializa o Firebase
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        // Deixa as funções globais para o HTML usar
+        window.db = db;
+        window.collection = collection;
+        window.addDoc = addDoc;
+        window.getDocs = getDocs;
+        window.doc = doc;
+        window.getDoc = getDoc;
+        window.updateDoc = updateDoc;
+        window.deleteDoc = deleteDoc;
+        
+        // Carrega a lista de projetos assim que abrir a página
+        window.addEventListener('DOMContentLoaded', () => {
+            carregarListaProjetos();
+        });
+    </script>
+
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background-color: #0d1117;
+            color: #c9d1d9;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        header {
+            background-color: #161b22;
+            border-bottom: 1px solid #30363d;
+            padding: 10px 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            height: 50px;
+        }
+        header h1 { font-size: 13px; color: #58a6ff; cursor: pointer; }
+        
+        .header-right { display: flex; gap: 6px; align-items: center; }
+        header span { font-size: 10px; background: #21262d; padding: 3px 6px; border-radius: 12px; color: #8b949e; }
+
+        .btn-novo {
+            background-color: #21262d;
+            border: 1px solid #30363d;
+            color: #58a6ff;
+            padding: 3px 8px;
+            border-radius: 6px;
+            font-size: 11px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        main {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            padding: 10px;
+            gap: 8px;
+        }
+
+        /* Tela de Dashboard (Lista de Projetos do Firebase) */
+        .dashboard {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            overflow-y: auto;
+        }
+        .projeto-card {
+            background: #161b22;
+            border: 1px solid #30363d;
+            padding: 12px;
+            border-radius: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+        }
+        .projeto-card:hover { border-color: #58a6ff; }
+        .projeto-nome { font-size: 13px; font-weight: bold; color: #e2e8f0; }
+        .projeto-data { font-size: 10px; color: #8b949e; }
+
+        .upload-box {
+            background: #161b22;
+            border: 2px dashed #30363d;
+            padding: 15px;
+            text-align: center;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .upload-box input { display: none; }
+        .upload-text { font-size: 12px; color: #8b949e; }
+
+        .file-info {
+            font-size: 11px;
+            color: #56d364;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .search-area { display: flex; gap: 5px; }
+        .search-input {
+            flex: 1;
+            background: #161b22;
+            border: 1px solid #30363d;
+            color: white;
+            padding: 6px 10px;
+            border-radius: 6px;
+            font-size: 12px;
+            outline: none;
+        }
+
+        /* Workspace / Editor de Blocos */
+        .workspace {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            overflow: hidden;
+        }
+
+        .code-viewer-box {
+            flex: 1;
+            background-color: #010409;
+            border: 1px solid #30363d;
+            border-radius: 6px;
+            overflow: auto;
+            font-family: monospace;
+            font-size: 11px;
+            display: flex;
+        }
+
+        .line-numbers {
+            background-color: #161b22;
+            color: #484f58;
+            padding: 8px 6px;
+            text-align: right;
+            user-select: none;
+            border-right: 1px solid #30363d;
+            min-width: 35px;
+            line-height: 1.5;
+        }
+
+        .code-content {
+            flex: 1;
+            padding: 8px;
+            color: #e2e8f0;
+            white-space: pre;
+            overflow-x: auto;
+            line-height: 1.5;
+        }
+
+        .toolbar { display: flex; gap: 5px; }
+
+        .btn {
+            flex: 1;
+            background-color: #238636;
+            color: white;
+            border: none;
+            padding: 7px;
+            border-radius: 6px;
+            font-weight: bold;
+            font-size: 11px;
+            cursor: pointer;
+            text-align: center;
+        }
+        .btn-secondary { background-color: #21262d; border: 1px solid #30363d; color: #c9d1d9; }
+        .btn-danger { background-color: #da3633; color: white; }
+
+        textarea {
+            width: 100%;
+            height: 55px;
+            background: #161b22;
+            border: 1px solid #30363d;
+            color: white;
+            padding: 6px;
+            border-radius: 6px;
+            font-size: 11px;
+            font-family: monospace;
+            resize: none;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1 onclick="voltarDashboard()">☁️ Cloud HTML Worker</h1>
+        <div class="header-right">
+            <span id="status-nuvem">Conectando Nuvem...</span>
+            <button class="btn-novo" onclick="mostrarTelaUpload()">➕ Novo Projeto</button>
+        </div>
+    </header>
+
+    <main>
+        <!-- TELA 1: Dashboard de Projetos do Firebase -->
+        <div id="tela-dashboard" class="dashboard">
+            <div style="font-size: 12px; color: #8b949e; margin-bottom: 5px;">Seus Projetos Salvos na Nuvem:</div>
+            <div id="lista-projetos">Carregando projetos...</div>
+        </div>
+
+        <!-- TELA 2: Envio de Novo Projeto -->
+        <div id="tela-upload" style="display:none; flex-direction: column; gap: 10px; margin: auto 0;">
+            <div class="upload-box" onclick="document.getElementById('file-input').click()">
+                <div class="upload-text">📁 Escolher arquivo HTML pesado para subir na nuvem</div>
+                <input type="file" id="file-input" accept=".html,.txt,.js,.css" onchange="subirNovoProjetoFirebase(event)">
+            </div>
+            <button class="btn btn-secondary" onclick="voltarDashboard()">⬅️ Voltar aos Projetos</button>
+        </div>
+
+        <!-- TELA 3: Workspace de Edição por Blocos (Máx 1500 caracteres) -->
+        <div class="workspace" id="workspace" style="display:none;">
+            <div class="file-info">
+                <span id="file-name">projeto.html</span>
+                <span id="bloco-contador">Bloco 1 de 1</span>
+            </div>
+
+            <!-- Busca por palavra-chave -->
+            <div class="search-area">
+                <input type="text" id="termo-busca" class="search-input" placeholder="Buscar palavra (ex: cadastro)...">
+                <button class="btn btn-secondary" style="flex: 0.4;" onclick="buscarPalavra()">🔍 Buscar</button>
+            </div>
+
+            <!-- Visualizador Estilo Editor -->
+            <div class="code-viewer-box">
+                <div id="line-numbers" class="line-numbers">1</div>
+                <div id="code-content" class="code-content"></div>
+            </div>
+
+            <div class="toolbar">
+                <button class="btn btn-secondary" onclick="blocoAnterior()">⬅️ Ant</button>
+                <button class="btn" onclick="copiarBloco()">📋 Copiar IA (Seguro)</button>
+                <button class="btn btn-secondary" onclick="proximoBloco()">Pró ➡️</button>
+            </div>
+
+            <textarea id="texto-alterado" placeholder="Cole aqui o trecho corrigido pela IA (Bloco otimizado < 1500 chars)..."></textarea>
+            
+            <div class="toolbar">
+                <button class="btn btn-danger" onclick="deletarProjetoAtual()">🗑️ Deletar</button>
+                <button class="btn" style="background-color: #1f6feb;" onclick="salvarAlteracaoBloco()">💾 Salvar na Nuvem & Baixar</button>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        let projetoAtualId = null;
+        let conteudoOriginal = "";
+        let blocos = [];
+        let tamanhoBloco = 1500; // 🔒 RIGOROSO: Máximo de 1500 caracteres por bloco
+        let indiceAtual = 0;
+        let nomeArquivo = "";
+
+        // Carregar lista de projetos do Firebase Firestore
+        async function carregarListaProjetos() {
+            try {
+                const querySnapshot = await window.getDocs(window.collection(window.db, "projetos"));
+                const listaDiv = document.getElementById('lista-projetos');
+                listaDiv.innerHTML = "";
+
+                if (querySnapshot.empty) {
+                    listaDiv.innerHTML = "<div style='color: #8b949e; font-size: 11px; text-align: center; padding: 20px;'>Nenhum projeto na nuvem ainda. Clique em 'Novo Projeto'.</div>";
+                    document.getElementById('status-nuvem').innerText = "Online (0 projetos)";
+                    return;
+                }
+
+                querySnapshot.forEach((docSnap) => {
+                    const dados = docSnap.data();
+                    listaDiv.innerHTML += `
+                        <div class="projeto-card" onclick="abrirProjeto('${docSnap.id}')">
+                            <div>
+                                <div class="projeto-nome">📁 ${dados.nome}</div>
+                                <div class="projeto-data">Sincronizado na Nuvem</div>
+                            </div>
+                            <span style="font-size: 11px; color: #58a6ff;">Abrir ➔</span>
+                        </div>
+                    `;
+                });
+                document.getElementById('status-nuvem').innerText = "Online";
+            } catch (erro) {
+                console.error(erro);
+                document.getElementById('status-nuvem').innerText = "Erro Firebase";
+            }
+        }
+
+        function mostrarTelaUpload() {
+            document.getElementById('tela-dashboard').style.display = 'none';
+            document.getElementById('workspace').style.display = 'none';
+            document.getElementById('tela-upload').style.display = 'flex';
+        }
+
+        function voltarDashboard() {
+            document.getElementById('tela-upload').style.display = 'none';
+            document.getElementById('workspace').style.display = 'none';
+            document.getElementById('tela-dashboard').style.display = 'flex';
+            carregarListaProjetos();
+        }
+
+        // Subir novo arquivo direto para o Firebase
+        async function subirNovoProjetoFirebase(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            document.getElementById('status-nuvem').innerText = "Enviando...";
+            const reader = new FileReader();
+            reader.onload = async function(e) {
+                const textoCompleto = e.target.result;
+                try {
+                    const docRef = await window.addDoc(window.collection(window.db, "projetos"), {
+                        nome: file.name,
+                        conteudo: textoCompleto
+                    });
+                    document.getElementById('status-nuvem').innerText = "Salvo!";
+                    abrirProjeto(docRef.id);
+                } catch (err) {
+                    alert("Erro ao salvar no Firebase: " + err.message);
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        // Abrir projeto específico do Firebase
+        async function abrirProjeto(id) {
+            projetoAtualId = id;
+            document.getElementById('status-nuvem').innerText = "Baixando...";
+            
+            const docRef = window.doc(window.db, "projetos", id);
+            const docSnap = await window.getDoc(docRef);
+
+            if (docSnap.exists()) {
+                const dados = docSnap.data();
+                nomeArquivo = dados.nome;
+                conteudoOriginal = dados.conteudo;
+                
+                fatiarEmBlocos(conteudoOriginal);
+
+                document.getElementById('tela-dashboard').style.display = 'none';
+                document.getElementById('tela-upload').style.display = 'none';
+                document.getElementById('workspace').style.display = 'flex';
+                document.getElementById('file-name').innerText = nomeArquivo;
+                document.getElementById('status-nuvem').innerText = "Editando Nuvem";
+            } else {
+                alert("Projeto não encontrado.");
+            }
+        }
+
+        function fatiarEmBlocos(texto) {
+            blocos = [];
+            for (let i = 0; i < texto.length; i += tamanhoBloco) {
+                blocos.push(texto.substring(i, i + tamanhoBloco));
+            }
+            indiceAtual = 0;
+            atualizarVisualizador();
+        }
+
+        function atualizarVisualizador() {
+            if (blocos.length === 0) return;
+            const textoBloco = blocos[indiceAtual];
+            
+            document.getElementById('code-content').innerText = textoBloco;
+
+            const quantidadeLinhas = textoBloco.split('\n').length;
+            let numerosHtml = "";
+            for (let i = 1; i <= quantidadeLinhas; i++) {
+                numerosHtml += i + "<br>";
+            }
+            document.getElementById('line-numbers').innerHTML = numerosHtml;
+            document.getElementById('bloco-contador').innerText = `Bloco ${indiceAtual + 1} de ${blocos.length} (Máx 1500 chars)`;
+        }
+
+        function proximoBloco() { if (indiceAtual < blocos.length - 1) { indiceAtual++; atualizarVisualizador(); } }
+        function blocoAnterior() { if (indiceAtual > 0) { indiceAtual--; atualizarVisualizador(); } }
+
+        function buscarPalavra() {
+            const termo = document.getElementById('termo-busca').value.toLowerCase();
+            if (!termo) return;
+            let encontrado = -1;
+            for (let i = 0; i < blocos.length; i++) {
+                if (blocos[i].toLowerCase().includes(termo)) { encontrado = i; break; }
+            }
+            if (encontrado !== -1) {
+                indiceAtual = encontrado;
+                atualizarVisualizador();
+                alert(`Encontrado no Bloco ${indiceAtual + 1}!`);
+            } else {
+                alert("Termo não encontrado.");
+            }
+        }
+
+        function copiarBloco() {
+            navigator.clipboard.writeText(blocos[indiceAtual]).then(() => {
+                alert("Bloco copiado com segurança (<1500 caracteres)! Cole aqui para mim.");
+            });
+        }
+
+        // Salva alteração de forma elástica (re-fatiando caso o bloco tenha crescido)
+        async function salvarAlteracaoBloco() {
+            const novoTexto = document.getElementById('texto-alterado').value;
+            if (novoTexto.trim() !== "") {
+                // Substitui o bloco atual pelo novo texto (mesmo se a IA o expandiu para 2500+ caracteres)
+                blocos[indiceAtual] = novoTexto;
+                document.getElementById('texto-alterado').value = "";
+            }
+
+            // 1. Junta todos os blocos em um texto único
+            let textoFinal = blocos.join('');
+
+            // 2. RE-FATIAMENTO DINÂMICO: Recalcula tudo em blocos de 1500 caracteres automaticamente
+            blocos = [];
+            for (let i = 0; i < textoFinal.length; i += tamanhoBloco) {
+                blocos.push(textoFinal.substring(i, i + tamanhoBloco));
+            }
+
+            // Garante segurança caso o índice mude de posição
+            if (indiceAtual >= blocos.length) {
+                indiceAtual = blocos.length - 1;
+            }
+
+            // 3. Atualiza no Firebase Firestore com o arquivo recalculado
+            try {
+                document.getElementById('status-nuvem').innerText = "Salvando nuvem...";
+                const docRef = window.doc(window.db, "projetos", projetoAtualId);
+                await window.updateDoc(docRef, { conteudo: textoFinal });
+                document.getElementById('status-nuvem').innerText = "Sincronizado!";
+            } catch (err) {
+                alert("Erro ao atualizar na nuvem: " + err.message);
+            }
+
+            // 4. Dispara o download da versão atualizada no celular
+            const blob = new Blob([textoFinal], { type: 'text/html;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = "atualizado_" + nomeArquivo;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            
+            // Atualiza a tela com os blocos novos recalculados
+            atualizarVisualizador();
+            alert("Salvo na nuvem e arquivo recalculado/baixado com sucesso!");
+        }
+
+        async function deletarProjetoAtual() {
+            if (confirm("Tem certeza que deseja apagar este projeto da nuvem?")) {
+                try {
+                    await window.deleteDoc(window.doc(window.db, "projetos", projetoAtualId));
+                    alert("Projeto deletado!");
+                    voltarDashboard();
+                } catch (err) {
+                    alert("Erro ao deletar: " + err.message);
+                }
+            }
+        }
+    </script>
+</body>
+</html>
